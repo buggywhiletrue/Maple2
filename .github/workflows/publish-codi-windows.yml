@@ -1,0 +1,55 @@
+name: Publish Windows codi server update
+on:
+  push:
+    branches: [release/codi-20261129]
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      SERVER_REPO: buggywhiletrue/Server
+      SERVER_COMMIT: 8225d0abc869985805b7ee3cb1770ff151ddca96
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.SERVER_COMMIT }}
+          submodules: recursive
+          persist-credentials: false
+      - name: Build and package Login and Game
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'codi-server'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          foreach ($component in @('Login', 'Game')) {
+            $project = "Maple2.Server.$component"
+            dotnet build "$project/$project.csproj" -c Release
+            if ($LASTEXITCODE -ne 0) { throw "$component build failed" }
+            $relative = "$project/bin/Release/net8.0"
+            if (!(Test-Path "$relative/$project.exe")) { throw "$component executable missing" }
+            $target = Join-Path $stage $relative
+            New-Item -ItemType Directory -Path $target -Force | Out-Null
+            Copy-Item "$relative/*" $target -Recurse
+          }
+          Copy-Item LICENSE $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath 'MS2-Server-Codi-Windows.zip'
+          $digest = (Get-FileHash 'MS2-Server-Codi-Windows.zip' -Algorithm SHA256).Hash
+          Set-Content 'MS2-Server-Codi-Windows.sha256' "$digest  MS2-Server-Codi-Windows.zip" -Encoding ascii
+      - name: Publish verified Windows build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'server-codi-20261129'
+          gh release create $tag MS2-Server-Codi-Windows.zip MS2-Server-Codi-Windows.sha256 --repo $env:SERVER_REPO --draft --target $env:SERVER_COMMIT --title 'MS2 Server — Codi' --notes 'Windows .NET 8 Login and Game builds. Source: commit 8225d0a. Use with client 3.0.2 and the existing server configuration.'
+          if ($LASTEXITCODE -ne 0) { throw 'Release upload failed' }
+          gh release download $tag --repo $env:SERVER_REPO --pattern 'MS2-Server-Codi-Windows.zip' --dir verified
+          if ($LASTEXITCODE -ne 0) { throw 'Release verification download failed' }
+          if ((Get-FileHash 'verified/MS2-Server-Codi-Windows.zip').Hash -ne (Get-FileHash 'MS2-Server-Codi-Windows.zip').Hash) { throw 'Release checksum mismatch' }
+          gh release edit $tag --repo $env:SERVER_REPO --draft=false --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
