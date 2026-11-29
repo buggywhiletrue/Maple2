@@ -51,10 +51,10 @@ public static class PlayerInfoPacket {
             buffer.WriteBool(true); //has Skin
             buffer.WriteLong();
             buffer.WriteLong();
-            // Outfit2
-            buffer.WriteByte(); // Skin Count
-            for (int i = 0; i < 0; i++) {
-                // buffer.WriteEquip();
+            Item[] codi = session.Item.Equips.Codi.Values.ToArray();
+            buffer.WriteByte((byte) codi.Length);
+            foreach (Item item in codi) {
+                buffer.WriteEquip(item);
             }
 
             pWriter.WriteInt(buffer.Length);

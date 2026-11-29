@@ -63,8 +63,11 @@ public static class FieldPacket {
             buffer.WriteBool(true);
             buffer.WriteLong();
             buffer.WriteLong();
-            // Outfit2
-            buffer.WriteByte();
+            Item[] codi = session.Item.Equips.Codi.Values.ToArray();
+            buffer.WriteByte((byte) codi.Length);
+            foreach (Item item in codi) {
+                buffer.WriteEquip(item);
+            }
 
             pWriter.WriteDeflated(buffer.Buffer, 0, buffer.Length);
         }

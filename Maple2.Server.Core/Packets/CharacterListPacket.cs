@@ -132,7 +132,12 @@ public static class CharacterListPacket {
             pWriter.WriteBadge(badge);
         }
 
-        pWriter.WriteByte(); // Outfit2
+        equips.TryGetValue(ItemGroup.Outfit2, out List<Item>? codi);
+        codi ??= [];
+        pWriter.WriteByte((byte) codi.Count);
+        foreach (Item item in codi) {
+            pWriter.WriteEquip(item);
+        }
     }
 
     private static void WriteCharacter(this IByteWriter writer, Account account, Character character) {

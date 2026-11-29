@@ -14,6 +14,7 @@ public class EquipManager {
 
     public readonly ConcurrentDictionary<EquipSlot, Item> Gear;
     public readonly ConcurrentDictionary<EquipSlot, Item> Outfit;
+    public readonly ConcurrentDictionary<EquipSlot, Item> Codi;
     public readonly ConcurrentDictionary<BadgeType, Item> Badge;
 
     private readonly List<Item> delete = [];
@@ -23,10 +24,11 @@ public class EquipManager {
 
         Gear = new ConcurrentDictionary<EquipSlot, Item>();
         Outfit = new ConcurrentDictionary<EquipSlot, Item>();
+        Codi = new ConcurrentDictionary<EquipSlot, Item>();
         Badge = new ConcurrentDictionary<BadgeType, Item>();
 
         // Load from DB
-        foreach ((ItemGroup tab, List<Item> items) in db.GetItemGroups(session.CharacterId, ItemGroup.Gear, ItemGroup.Outfit, ItemGroup.Badge)) {
+        foreach ((ItemGroup tab, List<Item> items) in db.GetItemGroups(session.CharacterId, ItemGroup.Gear, ItemGroup.Outfit, ItemGroup.Outfit2, ItemGroup.Badge)) {
             foreach (Item item in items) {
                 EquipSlot equipSlot = item.EquipSlot();
 
@@ -45,6 +47,11 @@ public class EquipManager {
                         }
                         Outfit[equipSlot] = item;
                         break;
+                    case ItemGroup.Outfit2:
+                        if (equipSlot != EquipSlot.Unknown) {
+                            Codi[equipSlot] = item;
+                        }
+                        break;
                     case ItemGroup.Badge:
                         if (item.Badge != null) {
                             Badge[item.Badge.Type] = item;
@@ -58,6 +65,7 @@ public class EquipManager {
     public Item? Get(long itemUid) {
         return Gear.Values.FirstOrDefault(item => item.Uid == itemUid)
                ?? Outfit.Values.FirstOrDefault(item => item.Uid == itemUid)
+               ?? Codi.Values.FirstOrDefault(item => item.Uid == itemUid)
                ?? Badge.Values.FirstOrDefault(item => item.Uid == itemUid);
     }
 
@@ -78,7 +86,19 @@ public class EquipManager {
     /// <param name="slot">The slot to be equipped to.</param>
     /// <param name="isSkin">Whether the item is a skin or not.</param>
     /// <returns>The items if any that were unequipped to equip this item.</returns>
-    public bool Equip(long itemUid, EquipSlot slot, bool isSkin) {
+    public bool Equip(long itemUid, EquipSlot slot, bool isSkin) =>
+        Equip(itemUid, slot, isSkin ? ItemGroup.Outfit : ItemGroup.Gear);
+
+    public bool EquipCodi(long itemUid, EquipSlot slot) =>
+        Equip(itemUid, slot, ItemGroup.Outfit2);
+
+    private bool Equip(long itemUid, EquipSlot slot, ItemGroup group) {
+        bool isSkin = group != ItemGroup.Gear;
+        bool isCodi = group == ItemGroup.Outfit2;
+        if (isCodi && slot is (EquipSlot.HR or EquipSlot.FA or EquipSlot.FD)) {
+            return false;
+        }
+
         if (!Enum.IsDefined<EquipSlot>(slot)) {
             return false;
         }
@@ -103,7 +123,7 @@ public class EquipManager {
                 return false;
             }
 
-            ConcurrentDictionary<EquipSlot, Item> equips = isSkin ? Outfit : Gear;
+            ConcurrentDictionary<EquipSlot, Item> equips = GetEquipGroup(group);
             if (item.Metadata.SlotNames.Length > 1) { // Two-Handed Weapon, Overall Armor
                 int requiredFreeSlots = 0;
                 foreach (EquipSlot removeSlot in item.Metadata.SlotNames) {
@@ -114,7 +134,7 @@ public class EquipManager {
 
                 // +1 because we will have a free slot from the item being equipped.
                 int freeSlots = session.Item.Inventory.FreeSlots(isSkin ? InventoryType.Outfit : InventoryType.Gear) + 1;
-                if (freeSlots <= requiredFreeSlots) {
+                if (freeSlots < requiredFreeSlots) {
                     return false;
                 }
             }
@@ -124,12 +144,12 @@ public class EquipManager {
                 return false;
             }
 
-            if (!UnequipInternal(slot, isSkin, item.Slot)) {
+            if (!UnequipInternal(slot, group, item.Slot)) {
                 throw new InvalidOperationException("Failed to unequip item");
             }
             if (item.Metadata.SlotNames.Length > 1) { // Two-Handed Weapon, Overall Armor
                 foreach (EquipSlot unequipSlot in item.Metadata.SlotNames) {
-                    if (!UnequipInternal(unequipSlot, isSkin)) {
+                    if (!UnequipInternal(unequipSlot, group)) {
                         throw new InvalidOperationException("Failed to unequip item");
                     }
                 }
@@ -139,14 +159,16 @@ public class EquipManager {
                 session.Item.Bind(item);
             }
 
-            item.Group = isSkin ? ItemGroup.Outfit : ItemGroup.Gear;
+            item.Group = group;
             item.Slot = (short) slot;
             equips[slot] = item;
-            session.Field?.Broadcast(EquipPacket.EquipItem(session.Player, item, 0));
-            if (item.Template != null) {
+            session.Field?.Broadcast(EquipPacket.EquipItem(session.Player, item, isCodi ? (byte) 2 : (byte) 0));
+            if (!isCodi && item.Template != null) {
                 session.ConditionUpdate(ConditionType.change_ugc_equip);
             }
-            session.Stats.Refresh();
+            if (!isCodi) {
+                session.Stats.Refresh();
+            }
             return true;
         }
     }
@@ -161,7 +183,7 @@ public class EquipManager {
             // Unequip from Gear.
             foreach ((EquipSlot slot, Item item) in Gear) {
                 if (itemUid == item.Uid) {
-                    if (UnequipInternal(slot, false)) {
+                    if (UnequipInternal(slot, ItemGroup.Gear)) {
                         session.Stats.Refresh();
                         return true;
                     }
@@ -171,10 +193,16 @@ public class EquipManager {
             // Unequip from Outfit.
             foreach ((EquipSlot slot, Item item) in Outfit) {
                 if (itemUid == item.Uid) {
-                    if (UnequipInternal(slot, true)) {
+                    if (UnequipInternal(slot, ItemGroup.Outfit)) {
                         session.Stats.Refresh();
                         return true;
                     }
+                }
+            }
+
+            foreach ((EquipSlot slot, Item item) in Codi) {
+                if (itemUid == item.Uid) {
+                    return UnequipInternal(slot, ItemGroup.Outfit2);
                 }
             }
 
@@ -294,16 +322,24 @@ public class EquipManager {
         }
     }
 
-    private bool UnequipInternal(EquipSlot slot, bool isSkin, short inventorySlot = -1) {
-        ConcurrentDictionary<EquipSlot, Item> equips = isSkin ? Outfit : Gear;
-        if (!equips.TryRemove(slot, out Item? unequipItem)) {
+    private ConcurrentDictionary<EquipSlot, Item> GetEquipGroup(ItemGroup group) => group switch {
+        ItemGroup.Gear => Gear,
+        ItemGroup.Outfit => Outfit,
+        ItemGroup.Outfit2 => Codi,
+        _ => throw new ArgumentOutOfRangeException(nameof(group)),
+    };
+
+    private bool UnequipInternal(EquipSlot slot, ItemGroup group, short inventorySlot = -1) {
+        ConcurrentDictionary<EquipSlot, Item> equips = GetEquipGroup(group);
+        if (!equips.TryGetValue(slot, out Item? unequipItem)) {
             return true; // Nothing to unequip
         }
 
-        if (session.Item.Inventory.FreeSlots(isSkin ? InventoryType.Outfit : InventoryType.Gear) == 0) {
+        if (session.Item.Inventory.FreeSlots(group == ItemGroup.Gear ? InventoryType.Gear : InventoryType.Outfit) == 0) {
             return false;
         }
 
+        equips.TryRemove(slot, out _);
         unequipItem.Group = ItemGroup.Default;
         unequipItem.Slot = inventorySlot;
 
@@ -320,7 +356,9 @@ public class EquipManager {
         }
 
         session.Field?.Broadcast(EquipPacket.UnequipItem(session.Player, unequipItem));
-        session.Buffs.RemoveItemBuffs(unequipItem);
+        if (group != ItemGroup.Outfit2) {
+            session.Buffs.RemoveItemBuffs(unequipItem);
+        }
         return true;
     }
 
@@ -363,6 +401,7 @@ public class EquipManager {
             db.SaveItems(0, delete.ToArray());
             db.SaveItems(session.CharacterId, Gear.Values.ToArray());
             db.SaveItems(session.CharacterId, Outfit.Values.ToArray());
+            db.SaveItems(session.CharacterId, Codi.Values.ToArray());
             db.SaveItems(session.CharacterId, Badge.Values.ToArray());
         }
     }

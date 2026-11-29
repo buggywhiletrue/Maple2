@@ -25,6 +25,7 @@ public class ItemEquipHandler : FieldPacketHandler {
                 HandleUnequip(session, packet);
                 return;
             case Command.Equip2:
+                HandleEquip2(session, packet);
                 return;
         }
     }
@@ -54,9 +55,11 @@ public class ItemEquipHandler : FieldPacketHandler {
         }
     }
 
-    // This is probably for Skin2
     private void HandleEquip2(GameSession session, IByteReader packet) {
         long itemUid = packet.ReadLong();
         string equipSlotStr = packet.ReadUnicodeString();
+        if (Enum.TryParse(equipSlotStr, out EquipSlot slot)) {
+            session.Item.Equips.EquipCodi(itemUid, slot);
+        }
     }
 }
