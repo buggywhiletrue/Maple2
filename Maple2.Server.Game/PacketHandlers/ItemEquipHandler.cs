@@ -15,6 +15,12 @@ public class ItemEquipHandler : FieldPacketHandler {
         Equip2 = 2,
     }
 
+    private enum EquipLayer : byte {
+        Gear = 0,
+        Outfit = 1,
+        Codi = 2,
+    }
+
     public override void Handle(GameSession session, IByteReader packet) {
         var command = packet.Read<Command>();
         switch (command) {
@@ -33,14 +39,19 @@ public class ItemEquipHandler : FieldPacketHandler {
     private void HandleEquip(GameSession session, IByteReader packet) {
         long itemUid = packet.ReadLong();
         string equipSlotStr = packet.ReadUnicodeString();
-        bool isSkin = packet.ReadBool();
+        var layer = packet.Read<EquipLayer>();
 
         if (!Enum.TryParse(equipSlotStr, out EquipSlot equipSlot)) {
             return;
         }
 
-        // Disconnect if this fails to avoid bad state.
-        if (session.Item.Equips.Equip(itemUid, equipSlot, isSkin)) {
+        if (layer == EquipLayer.Codi) {
+            session.Item.Equips.EquipCodi(itemUid, equipSlot);
+            return;
+        }
+
+        if ((layer is EquipLayer.Gear or EquipLayer.Outfit) &&
+            session.Item.Equips.Equip(itemUid, equipSlot, layer == EquipLayer.Outfit)) {
             session.Stats.Refresh();
         }
     }

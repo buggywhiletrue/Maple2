@@ -4,26 +4,12 @@ using Maple2.Model.Game;
 using Maple2.PacketLib.Tools;
 using Maple2.Server.Core.Constants;
 using Maple2.Server.Core.Packets;
-using Maple2.Server.Core.Packets.Helper;
 using Maple2.Server.Game.Model;
 using Maple2.Tools.Extensions;
 
 namespace Maple2.Server.Game.Packets;
 
 public static class EquipPacket {
-    public static void WritePermanentCodi(this IByteWriter writer, IEnumerable<Item> equippedItems) {
-        Item[] items = equippedItems.ToArray();
-
-        writer.WriteBool(true);
-        // A nonzero start in the past activates the layer. A zero end means it never expires.
-        writer.WriteLong(1L);
-        writer.WriteLong(0L);
-        writer.WriteByte((byte) items.Length);
-        foreach (Item item in items) {
-            writer.WriteEquip(item);
-        }
-    }
-
     public static ByteWriter EquipItem(IActor<Player> player, Item item, byte type) {
         var pWriter = Packet.Of(SendOp.ItemPutOn);
         pWriter.WriteInt(player.ObjectId);

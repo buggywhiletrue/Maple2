@@ -133,11 +133,7 @@ public static class CharacterListPacket {
         }
 
         equips.TryGetValue(ItemGroup.Outfit2, out List<Item>? codi);
-        codi ??= [];
-        pWriter.WriteByte((byte) codi.Count);
-        foreach (Item item in codi) {
-            pWriter.WriteEquip(item);
-        }
+        pWriter.WritePermanentCodi(codi ?? []);
     }
 
     private static void WriteCharacter(this IByteWriter writer, Account account, Character character) {
