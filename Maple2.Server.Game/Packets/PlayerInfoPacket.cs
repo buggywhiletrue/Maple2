@@ -47,15 +47,7 @@ public static class PlayerInfoPacket {
                 buffer.WriteEquip(item);
             }
 
-            // Outfit 2 from KMS2
-            buffer.WriteBool(true); //has Skin
-            buffer.WriteLong();
-            buffer.WriteLong();
-            Item[] codi = session.Item.Equips.Codi.Values.ToArray();
-            buffer.WriteByte((byte) codi.Length);
-            foreach (Item item in codi) {
-                buffer.WriteEquip(item);
-            }
+            buffer.WritePermanentCodi(session.Item.Equips.Codi.Values);
 
             pWriter.WriteInt(buffer.Length);
             pWriter.WriteBytes(buffer.Buffer, 0, buffer.Length);

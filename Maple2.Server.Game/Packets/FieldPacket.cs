@@ -59,15 +59,7 @@ public static class FieldPacket {
             foreach (Item item in session.Item.Equips.Outfit.Values) {
                 buffer.WriteEquip(item);
             }
-            // Don't know...
-            buffer.WriteBool(true);
-            buffer.WriteLong();
-            buffer.WriteLong();
-            Item[] codi = session.Item.Equips.Codi.Values.ToArray();
-            buffer.WriteByte((byte) codi.Length);
-            foreach (Item item in codi) {
-                buffer.WriteEquip(item);
-            }
+            buffer.WritePermanentCodi(session.Item.Equips.Codi.Values);
 
             pWriter.WriteDeflated(buffer.Buffer, 0, buffer.Length);
         }
