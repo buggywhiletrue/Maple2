@@ -67,10 +67,8 @@ public class Item : IByteSerializable, IByteDeserializable {
             _ => new ItemAppearance(default),
         };
 
-        Transfer = new ItemTransfer(GetTransferFlag(), Metadata.Property.TradableCount);
-        Enchant = new ItemEnchant(tradeable: Transfer.Flag.HasFlag(TransferFlag.Trade) || Transfer.Flag.HasFlag(TransferFlag.LimitTrade));
-
-        ExpiryTime = GetExpiryTime();
+        Transfer = new ItemTransfer(TransferFlag.Trade | TransferFlag.Split);
+        Enchant = new ItemEnchant();
 
         if (Metadata.Music != null) {
             RemainUses = Metadata.Music.PlayCount;
@@ -143,54 +141,12 @@ public class Item : IByteSerializable, IByteDeserializable {
         };
     }
 
-    private TransferFlag GetTransferFlag() {
-        bool zeroTrades = Metadata.Property.TradableCount <= 0;
-        bool belowRarity = Rarity < Metadata.Limit.TradeMaxRarity;
-        switch (Metadata.Limit.TransferType) {
-            case TransferType.Tradable:
-                if (belowRarity) {
-                    return TransferFlag.Trade | TransferFlag.Split;
-                }
-                return zeroTrades ? TransferFlag.None : TransferFlag.LimitTrade;
-            case TransferType.Untradeable:
-                return zeroTrades ? TransferFlag.None : TransferFlag.LimitTrade;
-            case TransferType.BindOnLoot:
-            case TransferType.BindOnEquip:
-            case TransferType.BindOnUse:
-            case TransferType.BindOnTrade:
-            case TransferType.BindPet: // summon/enchant/reroll
-                var result = TransferFlag.Bind;
-                if (zeroTrades) {
-                    if (belowRarity) {
-                        result |= TransferFlag.Trade | TransferFlag.Split;
-                    }
-                } else {
-                    result |= TransferFlag.LimitTrade;
-                }
-                return result;
-            case TransferType.BlackMarketOnly:
-                if (!zeroTrades || belowRarity) {
-                    return TransferFlag.Trade;
-                }
-                return zeroTrades ? TransferFlag.None : TransferFlag.LimitTrade;
-            default:
-                return TransferFlag.None;
-        }
-    }
-
-    private long GetExpiryTime() {
-        if (Metadata.Life.ExpirationTimestamp > 0) {
-#if DEBUG
-            return (long) (DateTime.Now.AddYears(1).ToUniversalTime() - DateTime.UnixEpoch).TotalSeconds;
-#else
-            return Metadata.Life.ExpirationTimestamp;
-#endif
-        }
-
-        if (Metadata.Life.ExpirationDuration > 0) {
-            return (long) (DateTime.Now.ToUniversalTime() - DateTime.UnixEpoch).TotalSeconds + Metadata.Life.ExpirationDuration;
-        }
-        return 0;
+    public void ApplyPermanentTradePolicy() {
+        ExpiryTime = 0;
+        Binding = null;
+        Transfer = new ItemTransfer(TransferFlag.Trade | TransferFlag.Split,
+            repackageCount: Transfer?.RepackageCount ?? 0);
+        Enchant?.AllowTrade();
     }
 
     public void WriteTo(IByteWriter writer) {
