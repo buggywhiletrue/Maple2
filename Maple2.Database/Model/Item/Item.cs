@@ -100,7 +100,6 @@ internal class Item {
             Slot = Slot,
             Group = Group,
             CreationTime = CreationTime.ToEpochSeconds(),
-            ExpiryTime = ExpiryTime.ToEpochSeconds(),
             TimeChangedOption = TimeChangedOption,
             RemainUses = RemainUses,
             IsLocked = IsLocked,
@@ -139,6 +138,7 @@ internal class Item {
                 break;
         }
 
+        item.ApplyPermanentTradePolicy();
         return item;
     }
 
