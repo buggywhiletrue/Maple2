@@ -26,6 +26,8 @@ public sealed class ItemEnchant : IByteSerializable, IByteDeserializable {
         BasicOptions = basicOptions ?? new Dictionary<BasicAttribute, BasicOption>();
     }
 
+    internal void AllowTrade() => Tradeable = true;
+
     public ItemEnchant Clone() {
         return new ItemEnchant(Enchants, EnchantExp, EnchantCharges, Tradeable, Charges, new Dictionary<BasicAttribute, BasicOption>(BasicOptions));
     }
