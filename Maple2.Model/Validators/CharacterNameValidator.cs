@@ -8,6 +8,13 @@ public static partial class NameValidator {
     private static readonly Regex ValidNamePatternAscii = NamePatternAsciiRegex();
     private static readonly Regex ValidNamePatternUnicode = NamePatternUnicodeRegex();
 
+    public static bool ValidCharacterName(string name) {
+        return Constant.AllowUnicodeInNames ? ValidName(name) : CharacterNamePatternRegex().IsMatch(name);
+    }
+
+    [GeneratedRegex(@"\A[A-Za-z0-9\uAC00-\uD7A3]+\z", RegexOptions.Compiled)]
+    private static partial Regex CharacterNamePatternRegex();
+
     /// <summary>
     /// Validates a name according to all rules.
     /// </summary>

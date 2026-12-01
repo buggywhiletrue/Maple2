@@ -4,6 +4,7 @@ using Maple2.Model.Enum;
 using Maple2.Model.Error;
 using Maple2.Model.Game;
 using Maple2.Model.Metadata;
+using Maple2.Model.Validators;
 using Maple2.PacketLib.Tools;
 using Maple2.Server.Core.Constants;
 using Maple2.Server.Game.PacketHandlers.Field;
@@ -23,6 +24,7 @@ public class ItemUseHandler : FieldPacketHandler {
     // ReSharper disable MemberCanBePrivate.Global
     public required GameStorage GameStorage { private get; init; }
     public required TableMetadataStorage TableMetadata { private get; init; }
+    public required BanWordStorage BanWordStorage { private get; init; }
     // ReSharper restore All
     #endregion
 
@@ -371,6 +373,16 @@ public class ItemUseHandler : FieldPacketHandler {
 
         if (newName.Length > Constant.CharacterNameLengthMax) {
             session.Send(CharacterListPacket.CreateError(s_char_err_system));
+            return;
+        }
+
+        if (BanWordStorage.ContainsBannedWord(newName)) {
+            session.Send(CharacterListPacket.CreateError(s_char_err_ban_any));
+            return;
+        }
+
+        if (!NameValidator.ValidCharacterName(newName)) {
+            session.Send(CharacterListPacket.CreateError(s_char_err_ban_all));
             return;
         }
 
