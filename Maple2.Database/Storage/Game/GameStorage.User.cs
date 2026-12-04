@@ -580,12 +580,10 @@ public partial class GameStorage {
             Model.Account model = account;
             model.Id = 0;
             model.Password = BCrypt.Net.BCrypt.HashPassword(password, 13);
-#if DEBUG
             model.Currency = new AccountCurrency {
                 Meret = 9_999_999,
             };
             model.Permissions = AdminPermissions.Admin.ToString();
-#endif
             Context.Account.Add(model);
             Context.SaveChanges(); // Exception if failed.
 
