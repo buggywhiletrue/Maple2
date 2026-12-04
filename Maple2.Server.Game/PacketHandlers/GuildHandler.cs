@@ -204,7 +204,9 @@ public class GuildHandler : PacketHandler<GameSession> {
             return;
         }
 
-        if (!NameValidator.ValidName(guildName)) {
+        // Permit composed Hangul in guild names without widening the global name policy.
+        if (!NameValidator.ValidName(guildName) &&
+            !System.Text.RegularExpressions.Regex.IsMatch(guildName, @"\A[A-Za-z0-9\uAC00-\uD7A3]+\z")) {
             session.Send(GuildPacket.Error(GuildError.s_guild_err_name_value));
             return;
         }
