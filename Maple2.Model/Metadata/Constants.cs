@@ -9,7 +9,7 @@ namespace Maple2.Model.Metadata;
 
 public static class Constant {
     #region custom constants
-    public const int ServerMaxCharacters = 25;
+    public const int ServerMaxCharacters = 30;
     public const int CharacterNameLengthMax = 8;
     public const long MaxMeret = long.MaxValue;
     public const long MaxMeso = long.MaxValue;
