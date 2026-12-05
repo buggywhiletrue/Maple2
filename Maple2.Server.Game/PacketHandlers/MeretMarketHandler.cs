@@ -577,13 +577,29 @@ public class MeretMarketHandler : FieldPacketHandler {
 
         // GenderFilterFlag.None means no genders are eligible.
         if (gender != GenderFilterFlag.All) {
-            items = items.Where(entry => (gender & entry.ItemMetadata.Limit.Gender.FilterFlag()) != GenderFilterFlag.None);
+            items = items.Where(entry => (gender & CatalogGender(entry)) != GenderFilterFlag.None);
         }
 
         // JobFilterFlag.None means no jobs are eligible.
         return items.Where(entry => entry.ItemMetadata.Limit.JobRecommends.Length == 0 ||
                                     entry.ItemMetadata.Limit.JobRecommends.Contains(JobCode.None) ||
                                     (job & entry.ItemMetadata.Limit.JobRecommends.FilterFlags()) != JobFilterFlag.None);
+    }
+
+    // Some imported skins are marked unisex even when their Korean display name
+    // explicitly identifies a male or female variant. Only affect catalog searches,
+    // not equip restrictions or persisted item metadata.
+    private static GenderFilterFlag CatalogGender(MarketItem item) {
+        if (item is PremiumMarketItem && item.ItemMetadata.Property.IsSkin) {
+            string name = item.ItemMetadata.Name?.TrimEnd() ?? string.Empty;
+            if (name.EndsWith("(남)", StringComparison.Ordinal)) {
+                return GenderFilterFlag.Male;
+            }
+            if (name.EndsWith("(여)", StringComparison.Ordinal)) {
+                return GenderFilterFlag.Female;
+            }
+        }
+        return item.ItemMetadata.Limit.Gender.FilterFlag();
     }
 
     private static IEnumerable<MarketItem> FilterByString(IEnumerable<MarketItem> items, string searchString) {
