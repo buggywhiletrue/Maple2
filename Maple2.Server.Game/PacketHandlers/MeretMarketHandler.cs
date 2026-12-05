@@ -571,6 +571,24 @@ public class MeretMarketHandler : FieldPacketHandler {
     }
 
     private static IEnumerable<MarketItem> Filter(IEnumerable<MarketItem> items, GenderFilterFlag gender, JobFilterFlag job, string searchString) {
+        searchString = searchString.Trim();
+        const string gradePrefix = "등급:";
+        if (searchString.StartsWith(gradePrefix, StringComparison.Ordinal)) {
+            string[] terms = searchString[gradePrefix.Length..].Split(' ', 2, StringSplitOptions.TrimEntries);
+            int grade = terms[0] switch {
+                "일반" => 1,
+                "레어" => 2,
+                "엘리트" => 3,
+                "엑설런트" => 4,
+                "레전더리" => 5,
+                "에픽" => 6,
+                _ => 0,
+            };
+            if (grade > 0) {
+                items = items.Where(item => item is PremiumMarketItem premium && premium.Metadata.Rarity == grade);
+                searchString = terms.Length == 2 ? terms[1] : "";
+            }
+        }
         if (!string.IsNullOrWhiteSpace(searchString)) {
             items = FilterByString(items, searchString);
         }
