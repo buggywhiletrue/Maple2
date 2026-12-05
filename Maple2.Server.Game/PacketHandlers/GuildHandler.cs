@@ -445,7 +445,9 @@ public class GuildHandler : PacketHandler<GameSession> {
             }
 
             session.Send(GuildPacket.UpdateMemberRank(playerName, rankId));
-        } catch (RpcException) { /* ignored */ }
+        } catch (RpcException) {
+            session.Send(GuildPacket.Error(GuildError.s_guild_err_set_grade_failed));
+        }
     }
 
     private void HandleUpdateMemberMessage(GameSession session, IByteReader packet) {
@@ -582,8 +584,28 @@ public class GuildHandler : PacketHandler<GameSession> {
     }
 
     private void HandleUpdateRank(GameSession session, IByteReader packet) {
+        if (session.Guild.Guild == null) {
+            return;
+        }
+
         packet.ReadByte();
         var rank = packet.ReadClass<GuildRank>();
+        try {
+            GuildResponse response = World.Guild(new GuildRequest {
+                RequestorId = session.CharacterId,
+                UpdateRank = new GuildRequest.Types.UpdateRank {
+                    GuildId = session.Guild.Id,
+                    RankId = rank.Id,
+                    Name = rank.Name,
+                    Permission = (int) rank.Permission,
+                },
+            });
+            if ((GuildError) response.Error != GuildError.none) {
+                session.Send(GuildPacket.Error((GuildError) response.Error));
+            }
+        } catch (RpcException) {
+            session.Send(GuildPacket.Error(GuildError.s_guild_err_set_grade_failed));
+        }
     }
 
     private void HandleUpdateFocus(GameSession session, IByteReader packet) {

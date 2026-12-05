@@ -1,4 +1,5 @@
 ﻿using Grpc.Core;
+using Maple2.Model.Enum;
 using Maple2.Model.Error;
 using Maple2.Model.Game;
 using Maple2.Server.World.Containers;
@@ -35,6 +36,8 @@ public partial class WorldService {
                 return Task.FromResult(CheckInGuild(request.RequestorId, request.CheckIn));
             case GuildRequest.GuildOneofCase.UpdateLeader:
                 return Task.FromResult(UpdateGuildLeader(request.RequestorId, request.UpdateLeader));
+            case GuildRequest.GuildOneofCase.UpdateRank:
+                return Task.FromResult(UpdateGuildRank(request.RequestorId, request.UpdateRank));
             case GuildRequest.GuildOneofCase.UpdateNotice:
                 return Task.FromResult(UpdateGuildNotice(request.RequestorId, request.UpdateNotice));
             case GuildRequest.GuildOneofCase.UpdateEmblem:
@@ -187,6 +190,17 @@ public partial class WorldService {
         }
 
         return new GuildResponse { GuildId = leader.GuildId };
+    }
+
+    private GuildResponse UpdateGuildRank(long requestorId, GuildRequest.Types.UpdateRank update) {
+        if (!guildLookup.TryGet(update.GuildId, out GuildManager? manager)) {
+            return new GuildResponse { Error = (int) GuildError.s_guild_err_null_guild };
+        }
+
+        GuildError error = manager.UpdateRank(requestorId, update.RankId, update.Name, (GuildPermission) update.Permission);
+        return error == GuildError.none
+            ? new GuildResponse { GuildId = update.GuildId }
+            : new GuildResponse { Error = (int) error };
     }
 
     private GuildResponse UpdateGuildNotice(long requestorId, GuildRequest.Types.UpdateNotice notice) {

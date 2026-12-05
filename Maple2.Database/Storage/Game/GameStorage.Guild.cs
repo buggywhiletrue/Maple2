@@ -173,6 +173,29 @@ public partial class GameStorage {
             return SaveChanges();
         }
 
+        public bool SaveGuildMemberRank(long guildId, long characterId, byte rankId) {
+            Model.GuildMember? member = Context.GuildMember.Find(guildId, characterId);
+            if (member == null) {
+                return false;
+            }
+
+            member.Rank = rankId;
+            return SaveChanges();
+        }
+
+        public bool SaveGuildRanks(long guildId, IList<GuildRank> ranks) {
+            Model.Guild? guild = Context.Guild.Find(guildId);
+            if (guild == null) {
+                return false;
+            }
+
+            guild.Ranks = ranks.Select(rank => new Model.GuildRank {
+                Name = rank.Name,
+                Permission = rank.Permission,
+            }).ToArray();
+            return SaveChanges();
+        }
+
         public bool SaveGuildMember(GuildMember member) {
             Model.GuildMember? model = Context.GuildMember.Find(member.GuildId, member.CharacterId);
             if (model == null) {
