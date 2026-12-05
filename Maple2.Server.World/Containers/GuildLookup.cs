@@ -9,6 +9,7 @@ namespace Maple2.Server.World.Containers;
 public class GuildLookup : IDisposable {
     private readonly GameStorage gameStorage;
     private readonly TableMetadataStorage tableMetadata;
+    private readonly BanWordStorage banWordStorage;
     private readonly ChannelClientLookup channelClients;
     private readonly PlayerInfoLookup playerLookup;
 
@@ -16,10 +17,12 @@ public class GuildLookup : IDisposable {
 
     public GuildLookup(GameStorage gameStorage,
                        TableMetadataStorage tableMetadata,
+                       BanWordStorage banWordStorage,
                        ChannelClientLookup channelClients,
                        PlayerInfoLookup playerLookup) {
         this.gameStorage = gameStorage;
         this.tableMetadata = tableMetadata;
+        this.banWordStorage = banWordStorage;
         this.channelClients = channelClients;
         this.playerLookup = playerLookup;
 
@@ -62,6 +65,7 @@ public class GuildLookup : IDisposable {
             GameStorage = gameStorage,
             ChannelClients = channelClients,
             TableMetadata = tableMetadata,
+            BanWordStorage = banWordStorage,
         });
 
         return GuildError.none;
@@ -107,6 +111,7 @@ public class GuildLookup : IDisposable {
             GameStorage = gameStorage,
             ChannelClients = channelClients,
             TableMetadata = tableMetadata,
+            BanWordStorage = banWordStorage,
         };
         return guilds.TryAdd(guild.Id, manager) ? manager : null;
     }

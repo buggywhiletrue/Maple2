@@ -186,6 +186,7 @@ public class GuildHandler : PacketHandler<GameSession> {
 
     private void HandleCreate(GameSession session, IByteReader packet) {
         string guildName = packet.ReadUnicodeString();
+        Logger.Debug("Received guild creation request with name length {Length}", guildName.Length);
         if (session.Guild.Guild != null) {
             return; // Already in a guild.
         }
@@ -195,18 +196,20 @@ public class GuildHandler : PacketHandler<GameSession> {
             return;
         }
         if (guildName.Length < Constants.GuildNameLengthMin || guildName.Length > Constants.GuildNameLengthMax) {
+            Logger.Debug("Rejected guild creation name length {Length} outside {Min}–{Max}",
+                guildName.Length, Constants.GuildNameLengthMin, Constants.GuildNameLengthMax);
             session.Send(GuildPacket.Error(GuildError.s_guild_err_name_value));
             return;
         }
 
         if (BanWordStorage.ContainsBannedWord(guildName)) {
+            Logger.Debug("Rejected guild creation name because it matched a banned word");
             session.Send(GuildPacket.Error(GuildError.s_guild_err_name_value));
             return;
         }
 
-        // Permit composed Hangul in guild names without widening the global name policy.
-        if (!NameValidator.ValidName(guildName) &&
-            !System.Text.RegularExpressions.Regex.IsMatch(guildName, @"\A[A-Za-z0-9\uAC00-\uD7A3]+\z")) {
+        if (!GuildNameValidator.ValidName(guildName)) {
+            Logger.Debug("Rejected guild creation name because it contained an unsupported character");
             session.Send(GuildPacket.Error(GuildError.s_guild_err_name_value));
             return;
         }
@@ -230,6 +233,7 @@ public class GuildHandler : PacketHandler<GameSession> {
             GuildResponse response = World.Guild(request);
             var error = (GuildError) response.Error;
             if (error != GuildError.none) {
+                Logger.Debug("World server rejected guild creation with {GuildError}", error);
                 session.Send(GuildPacket.Error(error));
                 return;
             }
@@ -445,7 +449,9 @@ public class GuildHandler : PacketHandler<GameSession> {
             }
 
             session.Send(GuildPacket.UpdateMemberRank(playerName, rankId));
-        } catch (RpcException) { /* ignored */ }
+        } catch (RpcException) {
+            session.Send(GuildPacket.Error(GuildError.s_guild_err_set_grade_failed));
+        }
     }
 
     private void HandleUpdateMemberMessage(GameSession session, IByteReader packet) {
@@ -582,8 +588,30 @@ public class GuildHandler : PacketHandler<GameSession> {
     }
 
     private void HandleUpdateRank(GameSession session, IByteReader packet) {
+        if (session.Guild.Guild == null) {
+            return;
+        }
+
         packet.ReadByte();
         var rank = packet.ReadClass<GuildRank>();
+        Logger.Debug("Received guild rank update for rank {RankId} with name length {Length}", rank.Id, rank.Name.Length);
+        try {
+            GuildResponse response = World.Guild(new GuildRequest {
+                RequestorId = session.CharacterId,
+                UpdateRank = new GuildRequest.Types.UpdateRank {
+                    GuildId = session.Guild.Id,
+                    RankId = rank.Id,
+                    Name = rank.Name,
+                    Permission = (int) rank.Permission,
+                },
+            });
+            if ((GuildError) response.Error != GuildError.none) {
+                Logger.Debug("World server rejected guild rank update with {GuildError}", (GuildError) response.Error);
+                session.Send(GuildPacket.Error((GuildError) response.Error));
+            }
+        } catch (RpcException) {
+            session.Send(GuildPacket.Error(GuildError.s_guild_err_set_grade_failed));
+        }
     }
 
     private void HandleUpdateFocus(GameSession session, IByteReader packet) {

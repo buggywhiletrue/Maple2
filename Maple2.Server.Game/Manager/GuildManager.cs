@@ -184,6 +184,15 @@ public class GuildManager : IDisposable {
         return true;
     }
 
+    public void UpdateRank(string requestorName, GuildRank rank) {
+        if (Guild == null || rank.Id >= Guild.Ranks.Count) {
+            return;
+        }
+
+        Guild.Ranks[rank.Id] = rank;
+        session.Send(GuildPacket.NotifyUpdateRank(new InterfaceText(StringCode.s_guild_notify_change_grade, requestorName), rank));
+    }
+
     public bool UpdateMemberRank(long requestorId, long characterId, byte rankId) {
         GuildMember? requestor = GetMember(requestorId);
         GuildMember? member = GetMember(characterId);
