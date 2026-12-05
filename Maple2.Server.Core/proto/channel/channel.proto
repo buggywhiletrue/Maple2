@@ -97,6 +97,12 @@ message GuildRequest {
     int64 old_leader_id = 1;
     int64 new_leader_id = 2;
   }
+  message UpdateRank {
+    string requestor_name = 1;
+    int32 rank_id = 2;
+    string name = 3;
+    int32 permission = 4;
+  }
   message UpdateNotice {
     string requestor_name = 1;
     string message = 2;
@@ -125,6 +131,7 @@ message GuildRequest {
     UpdateLeader update_leader = 9;
     UpdateNotice update_notice = 10;
     UpdateEmblem update_emblem = 11;
+    UpdateRank update_rank = 13;
     UpdatePoster update_poster = 12;
   }
 }

@@ -5,6 +5,7 @@ using Maple2.Model.Enum;
 using Maple2.Model.Error;
 using Maple2.Model.Game;
 using Maple2.Model.Metadata;
+using Maple2.Model.Validators;
 using Maple2.Server.Channel.Service;
 using Maple2.Tools.Extensions;
 using ChannelClient = Maple2.Server.Channel.Service.Channel.ChannelClient;
@@ -15,8 +16,10 @@ public class GuildManager : IDisposable {
     public required GameStorage GameStorage { get; init; }
     public required ChannelClientLookup ChannelClients { get; init; }
     public required TableMetadataStorage TableMetadata { get; init; }
+    public required BanWordStorage BanWordStorage { get; init; }
 
     public readonly Guild Guild;
+    private readonly object saveLock = new();
     private readonly ConcurrentDictionary<long, (string, DateTime)> pendingInvites;
 
     public GuildManager(Guild guild) {
@@ -25,8 +28,10 @@ public class GuildManager : IDisposable {
     }
 
     public void Dispose() {
-        using GameStorage.Request db = GameStorage.Context();
-        db.SaveGuild(Guild);
+        lock (saveLock) {
+            using GameStorage.Request db = GameStorage.Context();
+            db.SaveGuild(Guild);
+        }
     }
 
     public void Broadcast(GuildRequest request) {
@@ -169,52 +174,65 @@ public class GuildManager : IDisposable {
     }
 
     public GuildError UpdateMember(long requestorId, long characterId, byte? rankId, string? message) {
-        if (!Guild.Members.TryGetValue(requestorId, out GuildMember? requestor)) {
-            return GuildError.s_guild_err_null_member;
-        }
-        if (!Guild.Members.TryGetValue(characterId, out GuildMember? member)) {
-            return GuildError.s_guild_err_null_member;
-        }
-
-        if (rankId != null) {
-            if (member.Rank == rankId) {
-                return GuildError.s_guild_err_set_grade_failed;
+        lock (saveLock) {
+            if (!Guild.Members.TryGetValue(requestorId, out GuildMember? requestor)) {
+                return GuildError.s_guild_err_null_member;
+            }
+            if (!Guild.Members.TryGetValue(characterId, out GuildMember? member)) {
+                return GuildError.s_guild_err_null_member;
             }
 
-            GuildRank? rank = Guild.Ranks.ElementAtOrDefault(requestor.Rank);
-            if (rank == null || !rank.Permission.HasFlag(GuildPermission.EditRank)) {
-                return GuildError.s_guild_err_no_authority;
+            if (rankId != null) {
+                if (member.Rank == rankId) {
+                    return GuildError.s_guild_err_set_grade_failed;
+                }
+
+                GuildRank? rank = Guild.Ranks.ElementAtOrDefault(requestor.Rank);
+                if (rank == null || !rank.Permission.HasFlag(GuildPermission.EditRank)) {
+                    return GuildError.s_guild_err_no_authority;
+                }
+                GuildRank? newRank = Guild.Ranks.ElementAtOrDefault((byte) rankId);
+                if (newRank == null) {
+                    return GuildError.s_guild_err_invalid_grade_index;
+                }
+
+                if (rankId == 0 || member.CharacterId == Guild.LeaderCharacterId
+                    || (requestorId != Guild.LeaderCharacterId
+                        && (member.Rank <= requestor.Rank || rankId <= requestor.Rank))) {
+                    return GuildError.s_guild_err_no_authority;
+                }
+
+                using GameStorage.Request db = GameStorage.Context();
+                if (!db.SaveGuildMemberRank(Guild.Id, member.CharacterId, (byte) rankId)) {
+                    return GuildError.s_guild_err_set_grade_failed;
+                }
+
+                member.Rank = (byte) rankId;
+                Broadcast(new GuildRequest {
+                    UpdateMember = new GuildRequest.Types.UpdateMember {
+                        RequestorId = requestor.CharacterId,
+                        CharacterId = member.CharacterId,
+                        Rank = member.Rank,
+                    },
+                });
             }
-            GuildRank? newRank = Guild.Ranks.ElementAtOrDefault((byte) rankId);
-            if (newRank == null) {
-                return GuildError.s_guild_err_invalid_grade_index;
+            if (message != null) {
+                if (message.Length > Constant.MaxMottoLength) {
+                    return GuildError.s_guild_err_none;
+                }
+
+                member.Message = message;
+                Broadcast(new GuildRequest {
+                    UpdateMember = new GuildRequest.Types.UpdateMember {
+                        RequestorId = requestor.CharacterId,
+                        CharacterId = member.CharacterId,
+                        Message = member.Message,
+                    },
+                });
             }
 
-            member.Rank = (byte) rankId;
-            Broadcast(new GuildRequest {
-                UpdateMember = new GuildRequest.Types.UpdateMember {
-                    RequestorId = requestor.CharacterId,
-                    CharacterId = member.CharacterId,
-                    Rank = member.Rank,
-                },
-            });
+            return GuildError.none;
         }
-        if (message != null) {
-            if (message.Length > Constant.MaxMottoLength) {
-                return GuildError.s_guild_err_none;
-            }
-
-            member.Message = message;
-            Broadcast(new GuildRequest {
-                UpdateMember = new GuildRequest.Types.UpdateMember {
-                    RequestorId = requestor.CharacterId,
-                    CharacterId = member.CharacterId,
-                    Message = member.Message,
-                },
-            });
-        }
-
-        return GuildError.none;
     }
 
     public GuildError CheckIn(long requestorId) {
@@ -252,30 +270,82 @@ public class GuildManager : IDisposable {
     }
 
     public GuildError UpdateLeader(long requestorId, long newLeaderId) {
-        if (requestorId != Guild.LeaderCharacterId) {
-            return GuildError.s_guild_err_no_master;
-        }
-        if (!Guild.Members.TryGetValue(requestorId, out GuildMember? oldLeader)) {
-            return GuildError.s_guild_err_null_member;
-        }
-        if (!Guild.Members.TryGetValue(newLeaderId, out GuildMember? newLeader)) {
-            return GuildError.s_guild_err_null_member;
-        }
+        lock (saveLock) {
+            if (requestorId != Guild.LeaderCharacterId) {
+                return GuildError.s_guild_err_no_master;
+            }
+            if (!Guild.Members.TryGetValue(requestorId, out GuildMember? oldLeader)) {
+                return GuildError.s_guild_err_null_member;
+            }
+            if (!Guild.Members.TryGetValue(newLeaderId, out GuildMember? newLeader)) {
+                return GuildError.s_guild_err_null_member;
+            }
 
-        oldLeader.Rank = 1; // Jr. Master
-        newLeader.Rank = 0; // Master
-        Guild.LeaderCharacterId = newLeader.CharacterId;
-        Guild.LeaderAccountId = newLeader.AccountId;
-        Guild.LeaderName = newLeader.Name;
+            oldLeader.Rank = 1; // Jr. Master
+            newLeader.Rank = 0; // Master
+            Guild.LeaderCharacterId = newLeader.CharacterId;
+            Guild.LeaderAccountId = newLeader.AccountId;
+            Guild.LeaderName = newLeader.Name;
 
-        Broadcast(new GuildRequest {
-            UpdateLeader = new GuildRequest.Types.UpdateLeader {
-                OldLeaderId = oldLeader.CharacterId,
-                NewLeaderId = newLeader.CharacterId,
-            },
-        });
+            Broadcast(new GuildRequest {
+                UpdateLeader = new GuildRequest.Types.UpdateLeader {
+                    OldLeaderId = oldLeader.CharacterId,
+                    NewLeaderId = newLeader.CharacterId,
+                },
+            });
 
-        return GuildError.none;
+            return GuildError.none;
+        }
+    }
+
+    public GuildError UpdateRank(long requestorId, int rankId, string name, GuildPermission permission) {
+        lock (saveLock) {
+            if (!Guild.Members.TryGetValue(requestorId, out GuildMember? requestor)) {
+                return GuildError.s_guild_err_null_member;
+            }
+            if (rankId < 0 || rankId >= Guild.Ranks.Count) {
+                return GuildError.s_guild_err_invalid_grade_index;
+            }
+            if (string.IsNullOrWhiteSpace(name) || (permission & ~GuildPermission.All) != 0) {
+                return GuildError.s_guild_err_invalid_grade_data;
+            }
+
+            GuildPermission requestorPermission = Guild.Ranks.ElementAtOrDefault(requestor.Rank)?.Permission ?? 0;
+            if (!requestorPermission.HasFlag(GuildPermission.EditRank)
+                || (requestorId != Guild.LeaderCharacterId
+                    && (rankId <= requestor.Rank || (permission & ~requestorPermission) != 0))) {
+                return GuildError.s_guild_err_no_authority;
+            }
+            // Older rank names such as "Jr. Master" must remain usable in permission-only updates.
+            if (!string.Equals(Guild.Ranks[rankId].Name, name, StringComparison.Ordinal)
+                && (!GuildNameValidator.ValidRankName(name) || BanWordStorage.ContainsBannedWord(name))) {
+                return GuildError.s_guild_err_invalid_grade_data;
+            }
+
+            var rank = new GuildRank {
+                Id = (byte) rankId,
+                Name = name,
+                Permission = rankId == 0 ? GuildPermission.All : permission,
+            };
+            GuildRank[] ranks = Guild.Ranks.ToArray();
+            ranks[rankId] = rank;
+
+            using GameStorage.Request db = GameStorage.Context();
+            if (!db.SaveGuildRanks(Guild.Id, ranks)) {
+                return GuildError.s_guild_err_set_grade_failed;
+            }
+
+            Guild.Ranks[rankId] = rank;
+            Broadcast(new GuildRequest {
+                UpdateRank = new GuildRequest.Types.UpdateRank {
+                    RequestorName = requestor.Name,
+                    RankId = rank.Id,
+                    Name = rank.Name,
+                    Permission = (int) rank.Permission,
+                },
+            });
+            return GuildError.none;
+        }
     }
 
     public GuildError UpdateNotice(long requestorId, string message) {
@@ -299,28 +369,30 @@ public class GuildManager : IDisposable {
     }
 
     public GuildError UpdateEmblem(long requestorId, string emblem) {
-        if (!Guild.Members.TryGetValue(requestorId, out GuildMember? requestor)) {
-            return GuildError.s_guild_err_null_member;
+        lock (saveLock) {
+            if (!Guild.Members.TryGetValue(requestorId, out GuildMember? requestor)) {
+                return GuildError.s_guild_err_null_member;
+            }
+            GuildRank? rank = Guild.Ranks.ElementAtOrDefault(requestor.Rank);
+            if (rank == null || !rank.Permission.HasFlag(GuildPermission.EditEmblem)) {
+                return GuildError.s_guild_err_no_authority;
+            }
+
+            Guild.Emblem = emblem;
+
+            using (GameStorage.Request db = GameStorage.Context()) {
+                db.SaveGuild(Guild);
+            }
+
+            Broadcast(new GuildRequest {
+                UpdateEmblem = new GuildRequest.Types.UpdateEmblem {
+                    RequestorName = requestor.Name,
+                    Emblem = Guild.Emblem,
+                },
+            });
+
+            return GuildError.none;
         }
-        GuildRank? rank = Guild.Ranks.ElementAtOrDefault(requestor.Rank);
-        if (rank == null || !rank.Permission.HasFlag(GuildPermission.EditEmblem)) {
-            return GuildError.s_guild_err_no_authority;
-        }
-
-        Guild.Emblem = emblem;
-
-        using (GameStorage.Request db = GameStorage.Context()) {
-            db.SaveGuild(Guild);
-        }
-
-        Broadcast(new GuildRequest {
-            UpdateEmblem = new GuildRequest.Types.UpdateEmblem {
-                RequestorName = requestor.Name,
-                Emblem = Guild.Emblem,
-            },
-        });
-
-        return GuildError.none;
     }
 
     public GuildError AddOrUpdatePoster(int id, string picture, long ownerId, string ownerName, long resourceId) {

@@ -1,4 +1,5 @@
 ﻿using Grpc.Core;
+using Maple2.Model.Enum;
 using Maple2.Model.Error;
 using Maple2.Model.Game;
 using Maple2.Server.Channel.Service;
@@ -24,6 +25,8 @@ public partial class ChannelService {
                 return Task.FromResult(UpdateGuildContribution(request.ReceiverIds, request.UpdateContribution));
             case GuildRequest.GuildOneofCase.UpdateLeader:
                 return Task.FromResult(UpdateGuildLeader(request.ReceiverIds, request.UpdateLeader));
+            case GuildRequest.GuildOneofCase.UpdateRank:
+                return Task.FromResult(UpdateGuildRank(request.GuildId, request.ReceiverIds, request.UpdateRank));
             case GuildRequest.GuildOneofCase.UpdateNotice:
                 return Task.FromResult(UpdateGuildNotice(request.ReceiverIds, request.UpdateNotice));
             case GuildRequest.GuildOneofCase.UpdateEmblem:
@@ -150,6 +153,22 @@ public partial class ChannelService {
             }
 
             session.Guild.UpdateLeader(update.OldLeaderId, update.NewLeaderId);
+        }
+
+        return new GuildResponse();
+    }
+
+    private GuildResponse UpdateGuildRank(long guildId, IEnumerable<long> receiverIds, GuildRequest.Types.UpdateRank update) {
+        foreach (long characterId in receiverIds) {
+            if (!server.GetSession(characterId, out GameSession? session) || session.Guild.Id != guildId) {
+                continue;
+            }
+
+            session.Guild.UpdateRank(update.RequestorName, new GuildRank {
+                Id = (byte) update.RankId,
+                Name = update.Name,
+                Permission = (GuildPermission) update.Permission,
+            });
         }
 
         return new GuildResponse();
