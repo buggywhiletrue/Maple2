@@ -519,7 +519,7 @@ public class MeretMarketHandler : FieldPacketHandler {
             case MeretMarketSection.RedMeret:
                 items = session.GetPremiumMarketItems(tabIds);
                 items = Filter(items, meretMarketSearch.Gender, meretMarketSearch.Job, meretMarketSearch.SearchString);
-                return Sort(items, meretMarketSearch.SortBy, sortJob, sortGender);
+                return SortPremiumCatalog(items, meretMarketSearch.SortBy, sortJob, sortGender);
             case MeretMarketSection.Ugc:
                 items = db.GetUgcMarketItems(tabIds);
                 items = Filter(items, meretMarketSearch.Gender, meretMarketSearch.Job, meretMarketSearch.SearchString);
@@ -610,6 +610,33 @@ public class MeretMarketHandler : FieldPacketHandler {
             if (item.ItemMetadata.Name != null && item.ItemMetadata.Name.Contains(searchString, StringComparison.OrdinalIgnoreCase)) {
                 yield return item;
             }
+        }
+    }
+
+    // Premium catalog order is independent of sale price and UGC popularity.
+    private static IEnumerable<MarketItem> SortPremiumCatalog(IEnumerable<MarketItem> entries, MeretMarketSort sort, bool sortJob, bool sortGender) {
+        var products = entries.OfType<PremiumMarketItem>();
+        var korean = StringComparer.Create(System.Globalization.CultureInfo.GetCultureInfo("ko-KR"), true);
+
+        IOrderedEnumerable<PremiumMarketItem> ByName(IOrderedEnumerable<PremiumMarketItem> ordered) =>
+            ordered.ThenBy(item => string.IsNullOrWhiteSpace(item.ItemMetadata.Name))
+                   .ThenBy(item => item.ItemMetadata.Name ?? string.Empty, korean)
+                   .ThenBy(item => item.ItemMetadata.Id)
+                   .ThenBy(item => item.Id);
+
+        switch (sort) {
+            case MeretMarketSort.None:
+            case MeretMarketSort.MostPopularPremium:
+            case MeretMarketSort.PriceHighest:
+                return ByName(products.OrderByDescending(item => item.Metadata.Rarity));
+            case MeretMarketSort.PriceLowest:
+                return ByName(products.OrderBy(item => item.Metadata.Rarity));
+            case MeretMarketSort.MostRecent:
+                return products.OrderByDescending(item => item.ItemMetadata.Id)
+                               .ThenByDescending(item => item.Metadata.Rarity)
+                               .ThenBy(item => item.Id);
+            default:
+                return Sort(entries, sort, sortJob, sortGender);
         }
     }
 
